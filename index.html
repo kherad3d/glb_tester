@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARKit lipsync test</title>
+<meta name="claude:search" content="A Three.js lipsync test bench for a rigged character with ARKit 52 blendshapes. Drop in a GLB and an audio file; mouth-shape timing is generated automatically from the audio in the browser (a Rhubarb Lip Sync JSON is optional). Preview each mouth shape, tune ARKit shape-key mixes with sliders, then copy the finished viseme table as code. Dark 3D viewport beside a control panel, English interface.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm technical bench, a tool that opens mid-use
+   IDEA: an animator's viseme sheet next to a studio monitor
+   PICTURE: the live 3D viewport of the character's face
+   COLOUR/TYPE: graphite studio, warm coral accent, cobalt support; Vazirmatn + JetBrains Mono for key names
+   LAYOUT: viewport large, panel beside it, stacked under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#101216);--panel:light-dark(#ffffff,#181b21);--line:light-dark(#e2e2de,#2a2e36);--ink:light-dark(#16181d,#e9eaee);--mute:light-dark(#6b6f78,#8d929c);--acc:#ff6b4a;--sup:light-dark(#2f5fd0,#6f9bff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+code,.k{font-family:"JetBrains Mono",ui-monospace,monospace;direction:ltr;unicode-bidi:isolate}
+button,select,input{font:inherit;color:inherit}
+button{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button:hover{border-color:var(--mute)}button:focus-visible,input:focus-visible{outline:2px solid var(--sup);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:baseline;padding:18px max(3vw,14px) 10px}
+h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.1;font-weight:800}
+header p{margin:0;color:var(--mute);font-size:14px}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;padding:0 max(3vw,14px) 24px}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}}
+#view{position:relative;height:min(78vh,760px);min-height:380px;border-radius:16px;overflow:hidden;background:#1a1d23}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#empty{position:absolute;inset:18px;display:grid;place-items:center;text-align:center;border:2px dashed #3a3f4a;border-radius:12px;color:#aab0bb;pointer-events:none;padding:20px}
+#empty b{display:block;font-size:20px;color:#fff;margin-bottom:6px}
+#hud{position:absolute;inset-inline-start:14px;top:14px;display:flex;gap:8px;flex-wrap:wrap}
+#hud span{background:#000a;color:#fff;border-radius:8px;padding:4px 10px;font-size:13px}
+#cue{font:600 34px/1 "JetBrains Mono",monospace;color:var(--acc)!important;background:#000b!important;min-width:56px;text-align:center}
+#vtools{position:absolute;inset-inline-end:14px;top:14px;display:flex;gap:6px}
+#vtools button{background:#000a;border-color:#ffffff22;color:#fff;min-height:36px;font-size:13px}
+#dropping{position:absolute;inset:0;background:#ff6b4a33;border:3px solid var(--acc);border-radius:16px;display:none}
+body.drag #dropping{display:block}
+</style>
+<header>
+  <h1>ARKit lipsync test</h1>
+  <p>Drag and drop a <code>GLB</code> and an audio file (<code>mp3/wav</code>); lipsync is generated automatically from the audio. A Rhubarb <code>JSON</code> is optional.</p>
+</header>
+<main class="app">
+  <section id="view">
+    <div id="empty"><div><b>Drop your GLB here</b>Then drop the audio (and JSON if you have one), or use the panel buttons.<br>If the GLB is Draco-compressed, export it without Draco.</div></div>
+    <div id="hud"><span id="cue">–</span><span id="mode">Preview</span></div>
+    <div id="vtools"><button id="fFace">Face</button><button id="fBody">Full body</button></div>
+    <div id="dropping"></div>
+  </section>
+
+<style>
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;max-height:min(78vh,760px);min-height:380px}
+@media(max-width:900px){.panel{max-height:none}}
+.sec{padding:14px 16px;border-bottom:1px solid var(--line)}
+.sec h2{margin:0 0 8px;font-size:14px;font-weight:600;color:var(--mute)}
+.files{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.files label{display:grid;place-items:center;text-align:center;min-height:52px;border:1px dashed var(--line);border-radius:10px;cursor:pointer;font-size:13px;padding:4px;line-height:1.3}
+.files label.ok{border-style:solid;border-color:var(--sup);color:var(--sup)}
+.files input{position:absolute;opacity:0;width:1px;height:1px}
+#status{font-size:13px;color:var(--mute);margin-top:8px}
+#status .warn{color:var(--acc)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.strip{position:relative;height:30px;margin-top:10px;border-radius:6px;overflow:hidden;background:var(--line);direction:ltr;cursor:pointer}
+.strip i{position:absolute;top:0;bottom:0;font:600 11px/30px "JetBrains Mono",monospace;text-align:center;color:#fff;font-style:normal;overflow:hidden;border-inline-end:1px solid #0003}
+#ph{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 1px #000;left:0}
+.opts{display:grid;grid-template-columns:auto minmax(0,1fr) 3.2em;gap:6px 10px;align-items:center;font-size:13px}
+.opts output{font-family:"JetBrains Mono",monospace;text-align:end;direction:ltr}
+input[type=range]{width:100%;accent-color:var(--acc);direction:ltr;height:24px}
+.checks{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:13px}
+.checks label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.checks input{accent-color:var(--acc);width:16px;height:16px}
+</style>
+  <aside class="panel">
+    <div class="sec">
+      <div class="files">
+        <label id="lGlb">Character GLB<input type="file" id="iGlb" accept=".glb"></label>
+        <label id="lAud">Audio file<input type="file" id="iAud" accept="audio/*,.mp3,.wav,.ogg"></label>
+        <label id="lJson">Rhubarb JSON<br>(optional)<input type="file" id="iJson" accept=".json,application/json"></label>
+      </div>
+      <div id="status">No files loaded yet.</div>
+      <div class="row" style="margin-top:8px;font-size:13px"><span>Body animation:</span>
+        <select id="anim" style="flex:1;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 8px"><option value="-1">No model loaded</option></select></div>
+      <div class="row" style="margin-top:10px">
+        <button class="pri" id="play">▶ Play</button>
+        <button id="stop">Stop</button>
+        <span id="time" class="k" style="font-size:13px;color:var(--mute)">0.00s</span>
+      </div>
+      <div class="strip" id="strip" title="Click to seek"><div id="ph"></div></div>
+    </div>
+    <div class="sec">
+      <div class="opts">
+        <span>Overall intensity</span><input type="range" id="int" min="0" max="1.5" step="0.01" value="0.85"><output id="oInt">0.85</output>
+        <span>Response speed</span><input type="range" id="smooth" min="0.05" max="1" step="0.01" value="0.3"><output id="oSmooth">0.30</output>
+        <span>Silence threshold</span><input type="range" id="amp" min="0.02" max="0.3" step="0.01" value="0.08"><output id="oAmp">0.08</output>
+        <span>Min shape length</span><input type="range" id="minLen" min="3" max="12" step="1" value="5"><output id="oMin">50ms</output>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="blink" checked> Blinking</label>
+        <label><input type="checkbox" id="mirror" checked> Link left/right</label>
+      </div>
+      <div style="font-size:12px;color:var(--mute);margin-top:6px">The last two sliders affect the automatic audio analysis. If the mouth closes too often mid-speech, lower the silence threshold. If the mouth jitters, raise the min shape length.</div>
+    </div>
+    <div class="sec" id="feel">
+      <h2>Expression and head motion</h2>
+      <div class="emo" id="emo"></div>
+      <div class="opts">
+        <span>Expression strength</span><input type="range" id="emoAmt" min="0" max="1.2" step="0.01" value="0.6"><output id="oEmo">0.60</output>
+        <span>Head motion</span><input type="range" id="headAmt" min="0" max="2.5" step="0.05" value="1"><output id="oHead">1.00</output>
+        <span>Head motion speed</span><input type="range" id="headSpd" min="0.2" max="1.5" step="0.05" value="0.6"><output id="oSpd">0.60</output>
+      </div>
+      <div class="row" style="margin-top:8px;font-size:13px"><span>Look at camera:</span>
+        <select id="lookMode" style="flex:1;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 8px">
+          <option value="talk">Only while talking</option><option value="always" selected>Always</option><option value="off">Off</option></select></div>
+      <div class="checks">
+        <label><input type="checkbox" id="flipF"> Character faces backward (−Z)</label>
+        <label><input type="checkbox" id="accent" checked> Brow raise on emphasis</label>
+        <label><input type="checkbox" id="eyes" checked> Eye micro-movements</label>
+        <label><input type="checkbox" id="flipP"> Invert head nod direction</label>
+      </div>
+      <div id="headInfo" style="font-size:12px;color:var(--mute);margin-top:6px">The head moves more while talking and nods slightly on emphasis.</div>
+    </div>
+
+<style>
+.tabs{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px}
+.tabs button{padding:0;min-height:48px;display:grid;place-items:center;line-height:1.1;font:600 16px "JetBrains Mono",monospace}
+.tabs button small{font:400 9px Manrope,sans-serif;color:var(--mute)}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}.tabs button.on small{color:#fff}
+#vinfo{font-size:13px;margin:8px 0 2px;color:var(--mute)}
+.panel{overflow-y:auto}
+.sl{padding:6px 16px 10px;flex:none}
+.emo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:10px}
+.emo button{min-height:40px;font-size:14px}
+.emo button.on{background:var(--sup);border-color:var(--sup);color:#fff}
+.sl .r{display:grid;grid-template-columns:150px minmax(0,1fr) 2.8em;gap:8px;align-items:center;direction:ltr;padding:1px 0}
+.sl .r .k{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl .r.used .k{color:var(--acc);font-weight:600}
+.sl .r.miss{opacity:.38}
+.sl .r output{font:12px "JetBrains Mono",monospace;text-align:end}
+</style>
+    <div class="sec" style="padding-bottom:6px">
+      <h2>Mouth shapes (click one to hold it)</h2>
+      <div class="tabs" id="tabs"></div>
+      <div id="vinfo"></div>
+      <div class="row" style="margin-top:6px"><button id="rsOne">Reset this shape</button><button id="rsAll">Reset all</button><button id="zero">Clear this shape</button></div>
+    </div>
+    <div class="sl" id="sliders"></div>
+  </aside>
+</main>
+
+<style>
+.out{padding:0 max(3vw,14px) 40px}
+.out .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.out h2{margin:0 0 4px;font-size:18px}
+.out p{margin:0 0 10px;color:var(--mute);font-size:14px}
+#code{width:100%;min-height:260px;direction:ltr;text-align:left;font:13px/1.5 "JetBrains Mono",monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--ink);resize:vertical}
+#keys{margin-top:12px;font-size:13px}#keys summary{cursor:pointer;color:var(--sup)}
+#keylist{direction:ltr;text-align:left;font:12px/1.7 "JetBrains Mono",monospace;color:var(--mute);margin-top:6px}
+</style>
+<section class="out">
+  <div class="box">
+    <h2>Final table for your project</h2>
+    <p>Updates with every slider change and is saved in this browser. You can paste a previous table here and press “Apply”.</p>
+    <textarea id="code" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:8px"><button class="pri" id="copy">Copy code</button><button id="applyCode">Apply text above</button><button id="copyJson">Copy mouth-timing JSON</button><span id="cmsg" style="font-size:13px;color:var(--mute)"></span></div>
+    <details id="keys"><summary>All shape keys found in the model</summary><div id="keylist">No model loaded.</div></details>
+  </div>
+</section>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEFAULT={
+ A:{mouthPressLeft:.5,mouthPressRight:.5,mouthRollLower:.3,mouthRollUpper:.2},
+ B:{jawOpen:.15,mouthStretchLeft:.3,mouthStretchRight:.3,mouthSmileLeft:.15,mouthSmileRight:.15},
+ C:{jawOpen:.35,mouthStretchLeft:.4,mouthStretchRight:.4,mouthSmileLeft:.2,mouthSmileRight:.2},
+ D:{jawOpen:.7,mouthLowerDownLeft:.3,mouthLowerDownRight:.3},
+ E:{jawOpen:.4,mouthFunnel:.5},
+ F:{jawOpen:.15,mouthPucker:.8,mouthFunnel:.3},
+ G:{jawOpen:.1,mouthRollLower:.6,mouthUpperUpLeft:.3,mouthUpperUpRight:.3},
+ H:{jawOpen:.35,tongueOut:.15},
+ X:{}};
+const INFO={A:['M B P','lips closed, pressed'],B:['K S T','slightly open, teeth'],C:['EH AE','half open'],D:['AA','wide open'],E:['AO ER','open, round'],F:['UW OW W','puckered'],G:['F V','lower lip under teeth'],H:['L','open, tongue up'],X:['—','silence / rest']};
+const COL={A:'#c0392b',B:'#d35400',C:'#b7950b',D:'#ff6b4a',E:'#8e44ad',F:'#2f5fd0',G:'#16a085',H:'#7f8c8d',X:'#3a3f4a'};
+const KEYS=['jawOpen','jawForward','jawLeft','jawRight','mouthClose','mouthFunnel','mouthPucker','mouthLeft','mouthRight','mouthSmileLeft','mouthSmileRight','mouthFrownLeft','mouthFrownRight','mouthDimpleLeft','mouthDimpleRight','mouthStretchLeft','mouthStretchRight','mouthRollLower','mouthRollUpper','mouthShrugLower','mouthShrugUpper','mouthPressLeft','mouthPressRight','mouthLowerDownLeft','mouthLowerDownRight','mouthUpperUpLeft','mouthUpperUpRight','cheekPuff','tongueOut'];
+const LS='kherad-lipsync-visemes-v1';
+const clone=o=>JSON.parse(JSON.stringify(o));
+let V=clone(DEFAULT);
+try{const s=JSON.parse(localStorage.getItem(LS));if(s&&s.D)V=Object.assign(clone(DEFAULT),s)}catch(e){}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify(V))}catch(e){}};
+
+let sel='D',meshes=[],lookups=[],model=null,found=new Set(),cues=[],jsonCues=null,autoCues=[];
+let pcm=null,sr=44100,feats=null,FDT=0.01,REF=1;
+// ---- feeling & head motion ----
+const EXPR={
+ neutral:{n:'Neutral',k:{},pose:[0,0,0]},
+ happy:{n:'Happy',k:{mouthSmileLeft:.45,mouthSmileRight:.45,cheekSquintLeft:.35,cheekSquintRight:.35,eyeSquintLeft:.2,eyeSquintRight:.2,browInnerUp:.1},pose:[-.02,0,-.03]},
+ sad:{n:'Sad',k:{browInnerUp:.6,mouthFrownLeft:.35,mouthFrownRight:.35,eyeLookDownLeft:.15,eyeLookDownRight:.15,mouthShrugLower:.2},pose:[.07,0,.02]},
+ angry:{n:'Angry',k:{browDownLeft:.7,browDownRight:.7,eyeSquintLeft:.3,eyeSquintRight:.3,noseSneerLeft:.3,noseSneerRight:.3,mouthPressLeft:.15,mouthPressRight:.15},pose:[.04,0,0]},
+ surprised:{n:'Surprised',k:{browInnerUp:.7,browOuterUpLeft:.7,browOuterUpRight:.7,eyeWideLeft:.5,eyeWideRight:.5,jawOpen:.08},pose:[-.04,0,0]},
+ thinking:{n:'Thinking',k:{browDownLeft:.3,browOuterUpRight:.45,mouthPressLeft:.2,mouthLeft:.15,eyeLookUpLeft:.15,eyeLookUpRight:.15},pose:[-.02,.05,.06]}};
+const EXKEYS=[...new Set(Object.values(EXPR).flatMap(e=>Object.keys(e.k)))];
+let emo='neutral',expCur={},sp=0,accent=0,lastAccent=-9,eyeT=0,spSlow=0,nod=0,nodT=0,hT=0,browT=0,b1=0,b2=0;
+const hp=[0,0,0],hv=[0,0,0];
+const eyeTgt={x:0,y:0},eyeCur={x:0,y:0},pose=[0,0,0];
+let mixer=null,action=null,clips=[];
+let headB=null,neckB=null,headBase=new THREE.Quaternion(),neckBase=new THREE.Quaternion();
+const eul=new THREE.Euler(),qo=new THREE.Quaternion();
+// look-at-camera state
+const vH=new THREE.Vector3(),vD=new THREE.Vector3(),qM=new THREE.Quaternion(),qMi=new THREE.Quaternion(),qR=new THREE.Quaternion(),qP=new THREE.Quaternion(),eL=new THREE.Euler(0,0,0,'YXZ');
+let lookW=0;const lk1=[0,0],lk2=[0,0],le=[0,0],HF=0.75;
+function turnBone(b,yaw,pitch,flip){if(!b||!b.parent)return;
+  eL.set(flip?pitch:-pitch,yaw,0,'YXZ');qR.setFromEuler(eL).premultiply(qM).multiply(qMi);   // world-space turn
+  b.parent.getWorldQuaternion(qP);const d=qP.clone().invert().multiply(qR).multiply(qP);     // into bone's parent space
+  b.quaternion.premultiply(d);b.updateMatrixWorld(true);}
+const audio=new Audio();
+const cur={};[...KEYS,'eyeBlinkLeft','eyeBlinkRight'].forEach(k=>cur[k]=0);
+const status=(h)=>{$('status').innerHTML=h};
+
+// ---------- three ----------
+const view=$('view');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;
+view.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x1a1d23);
+scene.environment=new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(),0.04).texture;
+const cam=new THREE.PerspectiveCamera(30,1,0.01,1000);cam.position.set(0,1.5,3);
+const ctl=new OrbitControls(cam,renderer.domElement);ctl.enableDamping=true;ctl.target.set(0,1.4,0);
+const key=new THREE.DirectionalLight(0xffffff,1.6);key.position.set(1,2,2.5);scene.add(key);
+const rim=new THREE.DirectionalLight(0x9fb8ff,0.8);rim.position.set(-2,2,-2);scene.add(rim);
+scene.add(new THREE.HemisphereLight(0xffffff,0x334455,0.5));
+const grid=new THREE.GridHelper(4,20,0x444a55,0x2a2e36);scene.add(grid);
+const rs=new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/Math.max(h,1);cam.updateProjectionMatrix()});rs.observe(view);
+
+function frame(face){
+  if(!model)return;
+  const b=new THREE.Box3().setFromObject(model),s=b.getSize(new THREE.Vector3()),c=b.getCenter(new THREE.Vector3());
+  const h=Math.max(s.y,s.x,0.001);let t,d;
+  if(face){let head=null;model.traverse(o=>{if(!head&&o.isBone&&/head/i.test(o.name)&&!/end|top|nub/i.test(o.name))head=o});
+    t=head?head.getWorldPosition(new THREE.Vector3()):new THREE.Vector3(c.x,b.max.y-s.y*0.09,c.z);d=s.y*0.45;}
+  else{t=c;d=h*2.1}
+  ctl.target.copy(t);cam.position.set(t.x,t.y,t.z+d);cam.near=d/200;cam.far=d*200;cam.updateProjectionMatrix();
+  grid.scale.setScalar(Math.max(s.y,0.01)/1.7);grid.position.y=b.min.y;
+}
+$('fFace').onclick=()=>frame(true);$('fBody').onclick=()=>frame(false);
+
+function loadGLB(file){
+  status('Loading '+esc(file.name)+' …');
+  const url=URL.createObjectURL(file);const L=new GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
+  L.load(url,g=>{
+    if(model)scene.remove(model);model=g.scene;scene.add(model);
+    meshes=[];lookups=[];found=new Set();const all=[];
+    model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary){const lk={};for(const[n,i]of Object.entries(o.morphTargetDictionary)){lk[n.toLowerCase()]=i;found.add(n.toLowerCase())}meshes.push(o);lookups.push(lk);all.push([o.name,Object.keys(o.morphTargetDictionary)])}});
+    const pick=re=>{let best=null;model.traverse(o=>{if(o.isBone&&re.test(o.name)&&!/end|top|nub|tip/i.test(o.name)&&(!best||o.name.length<best.name.length))best=o});return best};
+    headB=pick(/head/i);neckB=pick(/neck/i);
+    if(headB)headBase.copy(headB.quaternion);if(neckB)neckBase.copy(neckB.quaternion);
+    // body animation (idle etc.)
+    clips=g.animations||[];mixer=clips.length?new THREE.AnimationMixer(model):null;action=null;
+    $('anim').innerHTML='<option value="-1">No animation</option>'+clips.map((c,i)=>`<option value="${i}">${esc(c.name||'clip '+(i+1))} (${c.duration.toFixed(1)}s)</option>`).join('');
+    if(clips.length){const d=clips.findIndex(c=>/idle/i.test(c.name));$('anim').value=String(d>=0?d:0);playClip()}
+    else $('anim').innerHTML='<option value="-1">No animation in file</option>';
+    $('headInfo').innerHTML=headB?`Head bone: <span class="k">${esc(headB.name)}</span>`+(neckB?` · neck: <span class="k">${esc(neckB.name)}</span>`:'')+' · If the head nods backward on emphasis, tick “Invert head nod direction”.':'<span style="color:var(--acc)">No bone named “head” found; head motion is disabled.</span>';
+    $('empty').style.display='none';$('lGlb').classList.add('ok');frame(true);
+    const miss=[...KEYS,'eyeBlinkLeft','eyeBlinkRight'].filter(k=>!found.has(k.toLowerCase()));
+    status(`<b>${esc(file.name)}</b> · ${meshes.length} meshes with shape keys`+(miss.length?`<br><span class="warn">Not found: <span class="k">${miss.map(esc).join(', ')}</span></span>`:'<br>All mouth and blink shape keys found.'));
+    $('keylist').innerHTML=all.length?all.map(([n,k])=>`<b>${esc(n||'(unnamed)')}</b> (${k.length}): ${k.map(esc).join(', ')}`).join('<br><br>'):'No shape keys found. Tick Shape Keys when exporting.';
+    if(!meshes.length)status(`<span class="warn">${esc(file.name)} has no shape keys. Tick Shape Keys in Blender’s glTF export.</span>`);
+    renderSliders();URL.revokeObjectURL(url);
+  },undefined,e=>status('<span class="warn">Load error: '+esc(e.message||e)+'</span>'));
+}
+function playClip(){if(!mixer)return;const i=+$('anim').value;
+  if(action){action.fadeOut(0.4)}
+  if(i<0||!clips[i]){action=null;return}
+  const a=mixer.clipAction(clips[i]);a.reset().setLoop(THREE.LoopRepeat,Infinity).fadeIn(0.4).play();action=a}
+$('anim').onchange=playClip;
+async function loadAudio(file){
+  audio.pause();audio.src=URL.createObjectURL(file);audio.load();$('lAud').classList.add('ok');
+  jsonCues=null;$('lJson').classList.remove('ok');
+  status('Analyzing audio: '+esc(file.name)+' …');
+  try{
+    const ab=await file.arrayBuffer();const oc=new OfflineAudioContext(1,1,44100);const b=await oc.decodeAudioData(ab);
+    sr=b.sampleRate;pcm=new Float32Array(b.length);
+    for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<d.length;i++)pcm[i]+=d[i]/b.numberOfChannels}
+    feats=features();buildCues();
+    status(`<b>${esc(file.name)}</b> · ${b.duration.toFixed(1)}s · ${autoCues.length} mouth shapes generated automatically.`);
+  }catch(e){status('<span class="warn">Could not read this audio file: '+esc(e.message||e)+'</span>')}
+}
+audio.addEventListener('loadedmetadata',drawStrip);
+function loadCues(file){file.text().then(t=>{try{const d=JSON.parse(t);const arr=d.mouthCues||d;
+  jsonCues=arr.map(c=>({start:+c.start,end:+c.end,value:String(c.value).toUpperCase()})).filter(c=>V[c.value]&&isFinite(c.start));
+  cues=jsonCues;$('lJson').classList.add('ok');status(`${cues.length} mouth shapes read from ${esc(file.name)} (replacing the automatic analysis).`);drawStrip();
+ }catch(e){status('<span class="warn">Could not read JSON: '+esc(e.message)+'</span>')}})}
+
+// ---------- automatic analysis (no Rhubarb needed) ----------
+function fft(re,im){const n=re.length;
+  for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+  for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a),h=len>>1;
+    for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let j=0;j<h;j++){const k=i+j+h,vr=re[k]*cr-im[k]*ci,vi=re[k]*ci+im[k]*cr;
+      re[k]=re[i+j]-vr;im[k]=im[i+j]-vi;re[i+j]+=vr;im[i+j]+=vi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}}
+function features(){
+  const N=1024,hop=Math.max(1,Math.round(sr*0.01));FDT=hop/sr;
+  const win=new Float32Array(N).map((_,i)=>0.5-0.5*Math.cos(2*Math.PI*i/(N-1)));
+  const re=new Float32Array(N),im=new Float32Array(N),bin=sr/N,F=[];
+  for(let s=-N/2;s<pcm.length-N/2;s+=hop){
+    let e=0,z=0,prev=0;
+    for(let i=0;i<N;i++){const p=s+i,x=p>=0&&p<pcm.length?pcm[p]:0;e+=x*x;if(i&&(x>=0)!==(prev>=0))z++;prev=x;re[i]=x*win[i];im[i]=0}
+    fft(re,im);const b=[0,0,0,0,0];let tot=0,cw=0;
+    for(let k=1;k<N/2;k++){const f=k*bin;if(f<80)continue;if(f>8000)break;const m=re[k]*re[k]+im[k]*im[k];tot+=m;cw+=m*f;b[f<400?0:f<1000?1:f<2500?2:f<5000?3:4]+=m}
+    F.push({e:Math.sqrt(e/N),z:z/N,c:tot?cw/tot:0,b:b.map(x=>tot?x/tot:0)});
+  }
+  return F;
+}
+function buildCues(){
+  if(!feats||!feats.length)return;
+  const th=+$('amp').value,minN=+$('minLen').value;
+  const es=feats.map(f=>f.e).sort((a,b)=>a-b),ref=es[Math.floor(es.length*0.95)]||1;REF=ref;
+  const lab=feats.map(f=>{const e=f.e/ref;if(e<th)return 'X';const hf=f.b[3]+f.b[4],lo=f.b[0];
+    if(hf>0.45||f.z>0.22)return e<0.3?'G':'B';   // s, sh, t / f, v
+    if(lo>0.8&&f.c<350)return 'A';                // m, n hum: lips closed
+    if(f.c<450)return 'F';                        // oo, w
+    if(f.c<750)return 'E';                        // o, ao
+    if(f.c>1600)return 'C';                       // ee, eh
+    return e>0.5?'D':'C';});                      // aa
+  const sm=lab.map((_,i)=>{const cnt={};for(let j=i-3;j<=i+3;j++){const v=lab[j];if(v)cnt[v]=(cnt[v]||0)+1}let best=lab[i],bn=0;for(const v in cnt)if(cnt[v]>bn){bn=cnt[v];best=v}return best});
+  const runs=[];for(const v of sm){const l=runs[runs.length-1];if(l&&l.v===v)l.n++;else runs.push({v,n:1})}
+  runs.forEach((r,i)=>{if(r.v==='X'&&r.n<=9&&i>0&&i<runs.length-1)r.v='A'});   // short gap in speech = plosive closure
+  const m=[];for(const r of runs){const l=m[m.length-1];if(l&&(l.v===r.v||r.n<minN))l.n+=r.n;else m.push({...r})}
+  let i=0;autoCues=m.map(r=>{const c={start:+(i*FDT).toFixed(3),end:+((i+r.n)*FDT).toFixed(3),value:r.v};i+=r.n;return c});
+  if(!jsonCues){cues=autoCues;drawStrip()}
+}
+const reAuto=()=>{if(feats){buildCues();if(!jsonCues)status(`Automatic analysis re-run · ${autoCues.length} mouth shapes.`)}};
+$('amp').addEventListener('change',reAuto);$('minLen').addEventListener('change',reAuto);
+$('minLen').addEventListener('input',()=>$('oMin').textContent=(+$('minLen').value*10)+'ms');
+$('copyJson').onclick=async()=>{if(!cues.length){$('cmsg').textContent='Load an audio file first.';return}
+  const t=JSON.stringify({mouthCues:cues},null,1);try{await navigator.clipboard.writeText(t);$('cmsg').textContent='JSON copied. Save it as voice.json.'}catch(e){$('code').value=t;$('code').select();$('cmsg').textContent='JSON placed in the box above, press Ctrl+C.'}};
+function route(f){const n=f.name.toLowerCase();if(n.endsWith('.glb'))loadGLB(f);else if(n.endsWith('.json'))loadCues(f);else if(f.type.startsWith('audio')||/\.(mp3|wav|ogg|m4a)$/.test(n))loadAudio(f);else if(n.endsWith('.gltf'))status('<span class="warn">Please use .glb (a .gltf needs its side files).</span>');}
+$('iGlb').onchange=e=>e.target.files[0]&&loadGLB(e.target.files[0]);
+$('iAud').onchange=e=>e.target.files[0]&&loadAudio(e.target.files[0]);
+$('iJson').onchange=e=>e.target.files[0]&&loadCues(e.target.files[0]);
+let dc=0;
+addEventListener('dragenter',e=>{e.preventDefault();dc++;document.body.classList.add('drag')});
+addEventListener('dragleave',()=>{if(--dc<=0){dc=0;document.body.classList.remove('drag')}});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();dc=0;document.body.classList.remove('drag');[...e.dataTransfer.files].forEach(route)});
+
+// ---------- timeline ----------
+function dur(){return isFinite(audio.duration)&&audio.duration>0?audio.duration:(cues.length?cues[cues.length-1].end:0)}
+function drawStrip(){const D=dur(),s=$('strip');s.querySelectorAll('i').forEach(n=>n.remove());if(!D)return;
+  s.insertAdjacentHTML('afterbegin',cues.map(c=>`<i style="left:${c.start/D*100}%;width:${(c.end-c.start)/D*100}%;background:${COL[c.value]}">${c.value}</i>`).join(''));}
+$('strip').onclick=e=>{const D=dur();if(!D||!audio.src)return;const r=e.currentTarget.getBoundingClientRect();audio.currentTime=(e.clientX-r.left)/r.width*D;};
+
+// ---------- playback ----------
+$('play').onclick=async()=>{
+  if(!audio.src){status('<span class="warn">Load an audio file first.</span>');return}
+  try{if(audio.paused)await audio.play();else audio.pause();
+  }catch(e){status('<span class="warn">Playback failed: '+esc(e.message)+'</span>')}
+};
+$('stop').onclick=()=>{audio.pause();audio.currentTime=0};
+audio.addEventListener('play',()=>$('play').textContent='❚❚ Pause');
+audio.addEventListener('pause',()=>$('play').textContent='▶ Play');
+
+// ---------- UI ----------
+function renderTabs(){$('tabs').innerHTML=Object.keys(DEFAULT).map(v=>`<button data-v="${v}" class="${v===sel?'on':''}" title="${INFO[v][1]}">${v}<small>${INFO[v][0]}</small></button>`).join('');
+  $('vinfo').innerHTML=`Shape <b class="k">${sel}</b> · sounds <b class="k">${INFO[sel][0]}</b> · ${INFO[sel][1]}`;}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;sel=b.dataset.v;audio.pause();renderTabs();renderSliders()};
+function renderSliders(){const v=V[sel];
+  $('sliders').innerHTML=KEYS.map(k=>{const val=v[k]||0,miss=model&&!found.has(k.toLowerCase());
+    return `<div class="r ${val?'used':''} ${miss?'miss':''}" title="${miss?'This shape key is not in the model':''}"><span class="k">${k}</span><input type="range" min="0" max="1" step="0.01" value="${val}" data-k="${k}"><output>${val.toFixed(2)}</output></div>`}).join('');}
+function partner(k){return /Left$/.test(k)?k.replace(/Left$/,'Right'):/Right$/.test(k)?k.replace(/Right$/,'Left'):null}
+function setVal(k,x){if(x>0)V[sel][k]=Math.round(x*100)/100;else delete V[sel][k];
+  const inp=$('sliders').querySelector(`input[data-k="${k}"]`);if(inp){inp.value=x;inp.nextElementSibling.textContent=x.toFixed(2);inp.parentElement.classList.toggle('used',x>0)}}
+$('sliders').oninput=e=>{const k=e.target.dataset.k;if(!k)return;const x=+e.target.value;setVal(k,x);
+  const p=partner(k);if(p&&$('mirror').checked&&KEYS.includes(p))setVal(p,x);audio.pause();save();renderCode();};
+$('rsOne').onclick=()=>{V[sel]=clone(DEFAULT[sel]);save();renderSliders();renderCode()};
+$('zero').onclick=()=>{V[sel]={};save();renderSliders();renderCode()};
+$('rsAll').onclick=()=>{V=clone(DEFAULT);save();renderSliders();renderCode()};
+[['int','oInt',2],['smooth','oSmooth',2],['amp','oAmp',2]].forEach(([i,o,d])=>{$(i).oninput=()=>$(o).textContent=(+$(i).value).toFixed(d)});
+
+function renderCode(){
+  const lines=Object.keys(DEFAULT).map(v=>{const e=Object.entries(V[v]).filter(([,x])=>x>0).map(([k,x])=>`${k}: ${+x.toFixed(2)}`).join(', ');
+    return `  ${v}: { ${e} },${' '.repeat(Math.max(1,70-e.length))}// ${INFO[v][0]}`});
+  $('code').value=`// ARKit viseme mix for Rhubarb mouth shapes\nconst VISEMES = {\n${lines.join('\n')}\n};\n`;
+}
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').value);$('cmsg').textContent='Copied.'}catch(e){$('code').select();$('cmsg').textContent='Text selected, press Ctrl+C.'}};
+$('applyCode').onclick=()=>{try{let t=$('code').value.replace(/\/\/.*$/gm,'');t=t.slice(t.indexOf('{'),t.lastIndexOf('}')+1).replace(/([A-Za-z_]+)\s*:/g,'"$1":').replace(/,(\s*[}\]])/g,'$1');
+  const o=JSON.parse(t);for(const v of Object.keys(DEFAULT))V[v]=o[v]||{};save();renderSliders();renderCode();$('cmsg').textContent='Applied.'}catch(e){$('cmsg').textContent='Could not read the text.'}};
+
+// ---------- loop ----------
+const clock=new THREE.Clock();let blinkT=2,bp=-1,lastLabel='';
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),0.1),tgt={};
+  // reset head/neck to rest, then let the idle clip pose them, then our motion is layered on top
+  if(headB)headB.quaternion.copy(headBase);if(neckB)neckB.quaternion.copy(neckBase);
+  if(mixer)mixer.update(dt);let label='–',mode='Preview';
+  if(!audio.paused){
+    const t=audio.currentTime,c=cues.find(c=>t>=c.start&&t<c.end);label=c?c.value:'X';Object.assign(tgt,V[label]);
+    mode=jsonCues?'Rhubarb':'Auto analysis';
+  }else{Object.assign(tgt,V[sel]);label=sel}
+  const I=+$('int').value,k=1-Math.pow(1-+$('smooth').value,dt*60);
+  for(const key of KEYS)cur[key]+=((tgt[key]||0)*I-cur[key])*k;
+  if($('blink').checked){blinkT-=dt;if(blinkT<=0&&bp<0)bp=0;if(bp>=0){bp+=dt/0.16;const b=bp<1?Math.sin(bp*Math.PI):0;cur.eyeBlinkLeft=cur.eyeBlinkRight=b;if(bp>=1){bp=-1;blinkT=2+Math.random()*3}}}
+  else cur.eyeBlinkLeft=cur.eyeBlinkRight=0;
+  // feeling: speech energy, brow accents, expression, eyes
+  const T=clock.elapsedTime,playing=!audio.paused;
+  const enAt=t=>feats&&t>=0?Math.min(1,((feats[Math.floor(t/FDT)]||{}).e||0)/REF):0;
+  const en=playing?enAt(audio.currentTime):0;sp+=(en-sp)*Math.min(1,dt*6);
+  if($('accent').checked&&playing&&en>0.6&&en-enAt(audio.currentTime-0.2)>0.35&&T-lastAccent>1.4){lastAccent=T;accent=1;browT=0.6+Math.random()*0.4}
+  accent=Math.max(0,accent-dt*2.5);
+  // brow envelope: slow rise, held briefly, slow fall, filtered twice so it never snaps
+  browT=Math.max(0,browT-dt*0.8);const kb=Math.min(1,dt*4);b1+=(browT-b1)*kb;b2+=(b1-b2)*kb;
+  const EI=+$('emoAmt').value,E=EXPR[emo];
+  for(const k of EXKEYS)expCur[k]=(expCur[k]||0)+((E.k[k]||0)*EI-(expCur[k]||0))*Math.min(1,dt*4);
+  for(let a=0;a<3;a++)pose[a]+=(E.pose[a]*EI-pose[a])*Math.min(1,dt*3);
+  if($('eyes').checked){eyeT-=dt;if(eyeT<=0){eyeT=0.8+Math.random()*1.8;eyeTgt.x=(Math.random()-.5)*0.5;eyeTgt.y=(Math.random()-.5)*0.3}}else eyeTgt.x=eyeTgt.y=0;
+  eyeCur.x+=(eyeTgt.x-eyeCur.x)*Math.min(1,dt*18);eyeCur.y+=(eyeTgt.y-eyeCur.y)*Math.min(1,dt*18);
+  // look at camera: where is the camera relative to the character's facing?
+  const lm=$('lookMode').value,flipF=$('flipF').checked;
+  lookW+=(((lm==='always'||(lm==='talk'&&playing&&spSlow>0.05))?1:0)-lookW)*Math.min(1,dt*2);
+  let ly=0,lp=0;
+  if(model&&headB){model.updateMatrixWorld(true);headB.getWorldPosition(vH);model.getWorldQuaternion(qM);qMi.copy(qM).invert();
+    vD.copy(cam.position).sub(vH).applyQuaternion(qMi);if(flipF){vD.x=-vD.x;vD.z=-vD.z}
+    ly=THREE.MathUtils.clamp(Math.atan2(vD.x,vD.z),-1.1,1.1);lp=THREE.MathUtils.clamp(Math.atan2(vD.y,Math.hypot(vD.x,vD.z)),-0.6,0.6);}
+  const kl=Math.min(1,dt*2.5),ke=Math.min(1,dt*12);   // head follows slowly, eyes lead
+  for(const[a,v]of[[0,ly*lookW],[1,lp*lookW]]){lk1[a]+=(v-lk1[a])*kl;lk2[a]+=(lk1[a]-lk2[a])*kl;le[a]+=(v-le[a])*ke}
+  const eyeYaw=le[0]-lk2[0]*HF,eyePitch=le[1]-lk2[1]*HF;   // what the head hasn't turned, the eyes cover
+  const eyeLX=THREE.MathUtils.clamp(eyeYaw/0.6,-1,1),eyeLY=THREE.MathUtils.clamp(eyePitch/0.45,-1,1);
+  const out={...cur},add=(k,v)=>out[k]=(out[k]||0)+v;
+  for(const k of EXKEYS)add(k,expCur[k]);
+  const ab=b2*0.3;add('browInnerUp',ab);add('browOuterUpLeft',ab*.8);add('browOuterUpRight',ab*.8);
+  const ex=eyeCur.x*(1-0.6*lookW)+eyeLX,ey=eyeCur.y*(1-0.6*lookW)+eyeLY;
+  add('eyeLookOutLeft',Math.max(0,ex));add('eyeLookInRight',Math.max(0,ex));add('eyeLookInLeft',Math.max(0,-ex));add('eyeLookOutRight',Math.max(0,-ex));
+  add('eyeLookUpLeft',Math.max(0,ey));add('eyeLookUpRight',Math.max(0,ey));add('eyeLookDownLeft',Math.max(0,-ey));add('eyeLookDownRight',Math.max(0,-ey));
+  for(let j=0;j<meshes.length;j++){const m=meshes[j],lk=lookups[j];for(const key in out){const i=lk[key.toLowerCase()];if(i!==undefined)m.morphTargetInfluences[i]=Math.min(1,Math.max(0,out[key]))}}
+  // head motion: idle sway, bigger while speaking, small nod on accents
+  // slow speaking envelope (~1.5s), so amplitude never follows single syllables
+  spSlow+=(sp-spSlow)*Math.min(1,dt*0.7);
+  // accent nod: soft attack and slow release instead of a snap
+  nodT=Math.max(0,nodT-dt*0.9);if(accent>0.98)nodT=1;nod+=(nodT-nod)*Math.min(1,dt*3);
+  hT+=dt*+$('headSpd').value;
+  if(headB&&(Math.abs(lk2[0])+Math.abs(lk2[1])>1e-4)){qM.copy(model.getWorldQuaternion(qM));qMi.copy(qM).invert();
+    turnBone(neckB,lk2[0]*HF*0.35,lk2[1]*HF*0.35,flipF);turnBone(headB,lk2[0]*HF*(neckB?0.65:1),lk2[1]*HF*(neckB?0.65:1),flipF)}
+  if(headB){const H=+$('headAmt').value,A=H*(0.5+0.8*spSlow)*(1-0.4*lookW),pf=$('flipP').checked?-1:1;
+    const yaw=(0.04*Math.sin(hT*0.31)+0.02*Math.sin(hT*0.67+1)+0.012*Math.sin(hT*1.13+2)*spSlow)*A+pose[1];
+    const pitch=pf*((0.018*Math.sin(hT*0.43+2)+0.01*Math.sin(hT*0.89)+0.012*Math.sin(hT*1.37+1)*spSlow)*A+nod*0.035*H+pose[0]);
+    const roll=(0.02*Math.sin(hT*0.23+4)+0.008*Math.sin(hT*0.71))*A+pose[2];
+    // two cascaded low-pass filters = smooth start and stop, no jerks
+    const g=[pitch,yaw,roll],k1=Math.min(1,dt*3);
+    for(let a=0;a<3;a++){hv[a]+=(g[a]-hv[a])*k1;hp[a]+=(hv[a]-hp[a])*k1}
+    const s=neckB?0.6:1;eul.set(hp[0]*s,hp[1]*s,hp[2]*s);qo.setFromEuler(eul);headB.quaternion.multiply(qo);
+    if(neckB){eul.set(hp[0]*.4,hp[1]*.4,hp[2]*.4);qo.setFromEuler(eul);neckB.quaternion.multiply(qo)}}
+  if(label!==lastLabel){$('cue').textContent=label;lastLabel=label}
+  $('mode').textContent=mode;
+  const D=dur();$('ph').style.left=(D?audio.currentTime/D*100:0)+'%';$('time').textContent=audio.currentTime.toFixed(2)+'s';
+  ctl.update();renderer.render(scene,cam);
+});
+
+function renderEmo(){$('emo').innerHTML=Object.entries(EXPR).map(([id,e])=>`<button data-e="${id}" class="${id===emo?'on':''}">${e.n}</button>`).join('')}
+$('emo').onclick=e=>{const b=e.target.closest('button');if(!b)return;emo=b.dataset.e;renderEmo()};
+$('emoAmt').oninput=()=>$('oEmo').textContent=(+$('emoAmt').value).toFixed(2);
+$('headAmt').oninput=()=>$('oHead').textContent=(+$('headAmt').value).toFixed(2);
+$('headSpd').oninput=()=>$('oSpd').textContent=(+$('headSpd').value).toFixed(2);
+renderEmo();renderTabs();renderSliders();renderCode();
+}
+</script>
+</body>
+</html>
