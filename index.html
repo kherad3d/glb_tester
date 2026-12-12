@@ -46,7 +46,7 @@ body.drag #dropping{display:block}
 </style>
 <header>
   <h1>ARKit lipsync test</h1>
-  <p>Drag and drop a <code>GLB</code> and an audio file (<code>mp3/wav</code>); lipsync is generated automatically from the audio. A Rhubarb <code>JSON</code> is optional.</p>
+  <p>Press <b>▶ Play</b> to hear the sample character, or drag and drop your own <code>GLB</code> and audio file (<code>mp3/wav</code>); lipsync is generated automatically from the audio.</p>
 </header>
 <main class="app">
   <section id="view">
@@ -477,6 +477,11 @@ $('emoAmt').oninput=()=>$('oEmo').textContent=(+$('emoAmt').value).toFixed(2);
 $('headAmt').oninput=()=>$('oHead').textContent=(+$('headAmt').value).toFixed(2);
 $('headSpd').oninput=()=>$('oSpd').textContent=(+$('headSpd').value).toFixed(2);
 renderEmo();renderTabs();renderSliders();renderCode();
+// sample character: loads character.glb and voice.mp3 from this folder if they exist
+(async()=>{try{
+  const g=await fetch('character.glb');if(g.ok)loadGLB(new File([await g.blob()],'character.glb'));
+  const a=await fetch('voice.mp3');if(a.ok)await loadAudio(new File([await a.blob()],'voice.mp3',{type:'audio/mpeg'}));
+}catch(e){}})();
 }
 </script>
 </body>
